@@ -1,4 +1,7 @@
 import express, { Request, Response } from 'express';
+import { parseWhatsAppPayload } from './parser';
+import { addMessage } from './store';
+import { sendMessage } from './mock-provider';
 
 const app = express();
 const PORT = process.env.PORT ?? 3000;
@@ -23,8 +26,39 @@ app.get('/webhooks/whatsapp', (req: Request, res: Response) => {
 
 // WhatsApp webhook incoming message (POST)
 app.post('/webhooks/whatsapp', (req: Request, res: Response) => {
+  console.log('[WEBHOOK] Request received');
   const payload = req.body as unknown;
-  console.log('[WEBHOOK] Incoming payload:', JSON.stringify(payload, null, 2));
+
+  const parsed = parseWhatsAppPayload(payload);
+  if (!parsed) {
+    console.log('[WEBHOOK] Payload unparseable — ignored');
+    res.status(200).json({ status: 'ok' });
+    return;
+  }
+
+  console.log(`[WEBHOOK] Parsed | from=${parsed.from} | body="${parsed.body}"`);
+
+  // Store inbound message
+  addMessage(parsed.from, {
+    from: parsed.from,
+    body: parsed.body,
+    timestamp: parsed.timestamp || Date.now(),
+    direction: 'inbound',
+  });
+
+  // Mock reply
+  const replyBody = `Halo! Pesan kamu sudah kami terima: "${parsed.body}"`;
+  sendMessage(parsed.from, replyBody);
+
+  // Store outbound message
+  addMessage(parsed.from, {
+    from: 'bot',
+    body: replyBody,
+    timestamp: Date.now(),
+    direction: 'outbound',
+  });
+
+  console.log('[WEBHOOK] Result returned: 200 OK');
   res.status(200).json({ status: 'ok' });
 });
 
